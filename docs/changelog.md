@@ -4,6 +4,7 @@
 
 * The list of country feeds is now loaded from https://feeds.meteoalarm.org/ and saved locally (`~/.cache/meteoalarm`, or `METEOALARM_CACHE_DIR`). If the site can't be reached, the saved copy is used, then the list bundled with the package
 * Added Andorra
+* `Alert.msg_type` tells new warnings (`Alert`) apart from updates (`Update`) and cancellations (`Cancel`)
 
 ## Version 0.3.0 (2026/06/09)
 

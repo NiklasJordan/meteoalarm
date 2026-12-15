@@ -134,6 +134,7 @@ Each warning object contains the following attributes:
 - awareness_type: Type of weather warning
 - area: Dictionary containing area description and EMMA_ID
 - geometry: GeoJSON geometry of the warning area
+- msg_type: Alert for a new warning, Update or Cancel for a change to an earlier one
 
 ## Requirements
 - Python 3.7+

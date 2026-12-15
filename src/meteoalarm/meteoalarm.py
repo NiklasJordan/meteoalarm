@@ -90,6 +90,8 @@ class Alert:
     area: Dict[str, str]
     country: str
     geometry: Optional[str] = None
+    # Alert, Update or Cancel
+    msg_type: Optional[str] = None
 
     def get_available_languages(self) -> List[str]:
         """Get list of available languages for this warning."""
@@ -405,7 +407,8 @@ class MeteoAlarm:
                 awareness_type=self._get_parameter_value(first_info, "awareness_type"),
                 area=area,
                 country=country,
-                geometry=geometry
+                geometry=geometry,
+                msg_type=safe_get_text(root, f".//{{{NAMESPACE_CAP}}}msgType") or None
             )
         except Exception as e:
             print(f"Error parsing warning for {country}: {str(e)}")
