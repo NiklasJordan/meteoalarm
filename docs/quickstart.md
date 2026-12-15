@@ -25,6 +25,8 @@ The list of countries and their feeds is loaded from [feeds.meteoalarm.org](http
 print(sorted(warnings.country_urls))
 ```
 
+`MeteoAlarm` reads the warnings once, when it is created. To be notified about new warnings as they are issued, see [Real-time notifications](mqtt).
+
 ### Filtering Warnings
 
 The library provides flexible filtering capabilities:

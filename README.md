@@ -13,6 +13,7 @@ A Python package for accessing and filtering weather warnings from MeteoAlarm's 
 - Automatic parsing of CAP format warnings
 - GeoJSON geometry support for warning areas
 - Timezone-aware datetime handling
+- Real-time notifications for new warnings via the MeteoAlarm MQTT API (optional)
 
 ## Installation
 
@@ -136,11 +137,33 @@ Each warning object contains the following attributes:
 - geometry: GeoJSON geometry of the warning area
 - msg_type: Alert for a new warning, Update or Cancel for a change to an earlier one
 
+### Real-time Notifications (MQTT)
+
+Get notified as soon as a warning is issued, using the [MeteoAlarm MQTT API](https://api.meteoalarm.org/mqtt). This needs the optional MQTT dependency and an [API token](https://api.meteoalarm.org/register):
+
+```bash
+pip install "meteoalarm[mqtt]"
+```
+
+```python
+from meteoalarm import MeteoAlarmMQTT
+
+def on_warning(notification):
+    print(f"New warning {notification.alert_id} for {notification.country_code}")
+    alert = notification.fetch_alert()  # full warning as an Alert
+    print(alert.get_headline("en-EN"))
+
+# Leave out the countries to receive warnings for all of them
+client = MeteoAlarmMQTT("<token>", ["austria", "germany"], on_warning=on_warning)
+client.loop_forever()
+```
+
 ## Requirements
 - Python 3.7+
 - requests
 - pytz
 - pyyaml
+- paho-mqtt 2.0+ (optional, for MQTT)
 
 ## License
 This project is licensed under the MIT License - see the LICENSE file for details.

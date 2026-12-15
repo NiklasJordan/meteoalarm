@@ -20,6 +20,9 @@ dependencies = [
     "pytz>=2021.1"
 ]
 
+[project.optional-dependencies]
+mqtt = ["paho-mqtt>=2.0"]
+
 [tool.setuptools.package-data]
 "meteoalarm.assets" = ["*.yaml", "*.json"]
 
