@@ -6,6 +6,7 @@
 * Added Andorra
 * `Alert.msg_type` tells new warnings (`Alert`) apart from updates (`Update`) and cancellations (`Cancel`)
 * Real-time warning notifications from the MeteoAlarm MQTT API with `MeteoAlarmMQTT` (`pip install "meteoalarm[mqtt]"`)
+* Warnings can come from the MeteoAlarm EDR API with `MeteoAlarm(countries, source="edr", token=...)`, including past warnings with `start` and `end`. The Atom feeds remain the default
 
 ## Version 0.3.0 (2026/06/09)
 

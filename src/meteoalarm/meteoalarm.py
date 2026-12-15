@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from importlib import resources
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Union
 import requests
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -13,6 +13,8 @@ from pathlib import Path
 import logging
 import os
 
+from . import api, edr
+
 logger = logging.getLogger(__name__)
 
 # Constants
@@ -20,6 +22,9 @@ NAMESPACE_CAP = "urn:oasis:names:tc:emergency:cap:1.2"
 NAMESPACE_ATOM = "http://www.w3.org/2005/Atom"
 # Seconds to wait for MeteoAlarm to connect or send data, per request
 DEFAULT_TIMEOUT = 10
+# Where warnings come from: the Atom feeds, or the EDR API
+SOURCE_FEEDS = "feeds"
+SOURCE_EDR = "edr"
 # Lists the Atom feed of every country
 FEEDS_INDEX_URL = "https://feeds.meteoalarm.org/"
 FEED_URL_PREFIX = "https://feeds.meteoalarm.org/feeds/"
@@ -180,11 +185,26 @@ class Alert:
 
 
 class MeteoAlarm:
-    def __init__(self, countries: List[str], *, timeout: float = DEFAULT_TIMEOUT):
+    def __init__(
+        self,
+        countries: List[str],
+        *,
+        timeout: float = DEFAULT_TIMEOUT,
+        source: str = SOURCE_FEEDS,
+        token: Optional[str] = None,
+        start: Optional[Union[datetime, str]] = None,
+        end: Optional[Union[datetime, str]] = None,
+    ):
         """Initialize and fetch weather warnings for specified countries.
 
         timeout is passed to every HTTP request, so a stalled server can't
         block forever.
+
+        source is "feeds" (the default) for the current warnings from the
+        public Atom feeds, or "edr" for the MeteoAlarm EDR API, which needs an
+        API token and also has past warnings. With source="edr", start and
+        end select the warnings sent in that period; without them, you get
+        the current warnings.
         """
         if countries is None:
             raise ValueError("Countries list cannot be None")
@@ -193,10 +213,25 @@ class MeteoAlarm:
         if not countries:
             raise ValueError("No countries provided")
 
-        """Initialize and fetch weather warnings for specified countries."""
+        if source not in (SOURCE_FEEDS, SOURCE_EDR):
+            raise ValueError(f"Unknown source: {source}. Use '{SOURCE_FEEDS}' or '{SOURCE_EDR}'")
+        if source == SOURCE_FEEDS and (start is not None or end is not None):
+            raise ValueError("start and end need source='edr'; the feeds only have current warnings")
+        if source == SOURCE_EDR and not token:
+            raise ValueError("source='edr' needs an API token")
+
         self.timeout = timeout
-        self.country_urls = self._load_urls()
+        self.source = source
         self.geocodes = self._load_geocodes()
+
+        if source == SOURCE_EDR:
+            # Check all countries before proceeding
+            codes = {country: edr.country_code(country) for country in countries}
+            self.country_urls = {}
+            self._warnings = self._get_edr_warnings(codes, token, edr.query_params(start, end))
+            return
+
+        self.country_urls = self._load_urls()
 
         # Check all countries before proceeding
         for country in countries:
@@ -458,6 +493,37 @@ class MeteoAlarm:
                 all_warnings.extend(country_warnings)
             except Exception as e:
                 print(f"Error fetching warnings for {country}: {str(e)}")
+        return all_warnings
+
+    def _get_edr_warnings(self, codes: Dict[str, str], token: str, queries: List[Dict[str, str]]) -> List[Alert]:
+        """Get warnings for the specified countries from the EDR API."""
+        # Without a period we want what the feeds show: the latest version of each warning
+        current = "active" in queries[0]
+        all_warnings = []
+        for country, code in codes.items():
+            try:
+                features = (
+                    feature
+                    for params in queries
+                    for feature in edr.warning_features(code, params, token, self.timeout)
+                )
+                urls = edr.cap_urls(features, skip_superseded=current)
+            except (api.AuthenticationError, api.QueryError, api.RateLimitError):
+                raise
+            except Exception as e:
+                print(f"Error fetching warnings for {country}: {str(e)}")
+                continue
+
+            for url in urls:
+                try:
+                    response = requests.get(url, timeout=self.timeout)
+                    response.raise_for_status()
+                    warning = self._parse_warning_xml(response.content, country)
+                except Exception as e:
+                    print(f"Error processing warning for {country}: {str(e)}")
+                    continue
+                if warning and not (current and warning.msg_type == "Cancel"):
+                    all_warnings.append(warning)
         return all_warnings
 
     def available_languages(self) -> Set[str]:
