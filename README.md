@@ -9,6 +9,7 @@ A Python package for accessing and filtering weather warnings from MeteoAlarm's 
 
 - Access weather warnings for multiple European countries
 - Past warnings back to 2019 via the MeteoAlarm EDR API (optional)
+- Hazard types, awareness level colors, regions, geocodes and named storms via the MeteoAlarm Metadata API (optional)
 - Filter warnings based on various attributes (severity, type, description, etc.)
 - Support for multiple languages per warning
 - Automatic parsing of CAP format warnings
@@ -187,6 +188,25 @@ def on_warning(notification):
 # Leave out the countries to receive warnings for all of them
 client = MeteoAlarmMQTT("<token>", ["austria", "germany"], on_warning=on_warning)
 client.loop_forever()
+```
+
+### Metadata
+
+The [MeteoAlarm Metadata API](https://api.meteoalarm.org/metadata/v1) has the reference data behind the warnings. It needs the same API token as the EDR API:
+
+```python
+from meteoalarm import MeteoAlarmMetadata
+
+metadata = MeteoAlarmMetadata("<token>")
+
+for warning in warnings:
+    level = metadata.awareness_level(warning.awareness_level)
+    hazard = metadata.hazard_type(warning.awareness_type)
+    print(hazard.get_label("de"), level.get_label("de"), level.color)
+
+regions = metadata.regions()      # countries with bounding boxes
+storms = metadata.storms()        # named storms and their warning IDs
+geocodes = metadata.geocodes()    # all geocodes, one request per 100
 ```
 
 ## Requirements

@@ -10,6 +10,7 @@ parts:
   - file: quickstart
   - file: warnings
   - file: mqtt
+  - file: metadata
 - caption: Examples
   chapters:
   - file: examples/warning_maps

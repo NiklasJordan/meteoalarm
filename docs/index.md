@@ -45,6 +45,7 @@ MeteoAlarm Python package interface are not guaranteed stable and may change unt
 
 - Access weather warnings for multiple European countries
 - Past warnings back to 2019 via the MeteoAlarm EDR API (optional)
+- Hazard types, awareness level colors, regions, geocodes and named storms via the MeteoAlarm Metadata API (optional)
 - Filter warnings based on various attributes (severity, type, description, etc.)
 - Support for multiple languages per warning
 - Automatic parsing of CAP format warnings
