@@ -14,6 +14,17 @@ for warning in warnings:
     print(f"Valid until: {warning.expires}")
 ```
 
+### Countries
+
+Countries are given by their English name with underscores instead of spaces, e.g. `"germany"`, `"czech_republic"` or `"united_kingdom"`. Upper or lower case doesn't matter.
+
+The list of countries and their feeds is loaded from [feeds.meteoalarm.org](https://feeds.meteoalarm.org/) each time you create a `MeteoAlarm` object, so new countries are available without updating the package. The list is saved to `~/.cache/meteoalarm/MeteoAlarm_urls.yaml`. If the site can't be reached, the saved copy is used, and without a saved copy the list bundled with the package. To save it somewhere else, set the `METEOALARM_CACHE_DIR` environment variable.
+
+```python
+# All countries currently available
+print(sorted(warnings.country_urls))
+```
+
 ### Filtering Warnings
 
 The library provides flexible filtering capabilities:

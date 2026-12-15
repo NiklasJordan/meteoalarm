@@ -8,13 +8,55 @@ import pytz
 import yaml
 import json
 from re import compile, Pattern
+from html.parser import HTMLParser
+from pathlib import Path
 import logging
+import os
+
+logger = logging.getLogger(__name__)
 
 # Constants
 NAMESPACE_CAP = "urn:oasis:names:tc:emergency:cap:1.2"
 NAMESPACE_ATOM = "http://www.w3.org/2005/Atom"
 # Seconds to wait for MeteoAlarm to connect or send data, per request
 DEFAULT_TIMEOUT = 10
+# Lists the Atom feed of every country
+FEEDS_INDEX_URL = "https://feeds.meteoalarm.org/"
+FEED_URL_PREFIX = "https://feeds.meteoalarm.org/feeds/"
+# Keeps the country names this package has always used where the feed list names them differently
+COUNTRY_ALIASES = {
+    "united_kingdom_of_great_britain_and_northern_ireland": "united_kingdom",
+}
+
+
+def _cache_file() -> Path:
+    """Where the feed list from the last successful request is saved."""
+    cache_dir = os.environ.get("METEOALARM_CACHE_DIR")
+    if not cache_dir:
+        cache_dir = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "meteoalarm"
+    return Path(cache_dir) / "MeteoAlarm_urls.yaml"
+
+
+class _FeedIndexParser(HTMLParser):
+    """Collects country names and feed URLs from the feeds.meteoalarm.org page.
+
+    Each country is a row with a data-country attribute that contains a link
+    to its Atom feed.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.urls: Dict[str, str] = {}
+        self._country: Optional[str] = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if "data-feed-row" in attrs and attrs.get("data-country"):
+            self._country = attrs["data-country"].strip()
+        elif tag == "a" and self._country and self._country not in self.urls:
+            href = attrs.get("href") or ""
+            if href.startswith(FEED_URL_PREFIX):
+                self.urls[self._country] = href
 
 
 @dataclass
@@ -178,13 +220,68 @@ class MeteoAlarm:
         return self._warnings
 
     def _load_urls(self) -> Dict[str, str]:
-        """Load country URLs from YAML file."""
+        """Load country URLs from feeds.meteoalarm.org.
+
+        Falls back to the list saved by the last successful request, then to
+        the list bundled with the package.
+        """
+        try:
+            urls = self._fetch_feed_urls()
+        except Exception as e:
+            logger.warning("Could not load the feed list from %s, using a saved copy: %s", FEEDS_INDEX_URL, e)
+        else:
+            self._save_cached_urls(urls)
+            return urls
+
+        cached = self._load_cached_urls()
+        if cached:
+            return cached
+
         try:
             path = resources.files('meteoalarm.assets').joinpath('MeteoAlarm_urls.yaml')
             with path.open('r' , encoding='utf-8') as file:
                 return yaml.safe_load(file)
         except Exception as e:
             raise FileNotFoundError(f"Error loading country URLs configuration: {str(e)}")
+
+    def _fetch_feed_urls(self) -> Dict[str, str]:
+        """Read the country feeds listed on feeds.meteoalarm.org."""
+        response = requests.get(FEEDS_INDEX_URL, timeout=self.timeout)
+        response.raise_for_status()
+
+        parser = _FeedIndexParser()
+        parser.feed(response.text)
+        if not parser.urls:
+            raise ValueError("no feeds found on the page")
+
+        urls = {}
+        for country, url in parser.urls.items():
+            key = "_".join(country.lower().split())
+            urls[COUNTRY_ALIASES.get(key, key)] = url
+        return urls
+
+    def _load_cached_urls(self) -> Optional[Dict[str, str]]:
+        try:
+            with _cache_file().open('r', encoding='utf-8') as file:
+                urls = yaml.safe_load(file)
+        except (OSError, RuntimeError, yaml.YAMLError):
+            return None
+        return urls if isinstance(urls, dict) and urls else None
+
+    def _save_cached_urls(self, urls: Dict[str, str]) -> None:
+        try:
+            path = _cache_file()
+        except RuntimeError:  # no home directory
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Write to a temporary file first so a crash can't leave a half-written cache
+            tmp = path.with_suffix('.tmp')
+            with tmp.open('w', encoding='utf-8') as file:
+                yaml.safe_dump(urls, file, sort_keys=True)
+            tmp.replace(path)
+        except OSError as e:
+            logger.warning("Could not save the feed list to %s: %s", path, e)
 
     def _load_geocodes(self) -> Dict[str, str]:
         """Load geocodes from JSON file."""

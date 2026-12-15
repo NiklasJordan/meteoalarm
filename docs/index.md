@@ -49,6 +49,7 @@ MeteoAlarm Python package interface are not guaranteed stable and may change unt
 - Automatic parsing of CAP format warnings
 - GeoJSON geometry support for warning areas
 - Timezone-aware datetime handling
+- Always up to date list of country feeds, with an offline fallback
 
 ---
 
