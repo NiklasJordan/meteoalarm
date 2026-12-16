@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from importlib import resources
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Union
 import requests
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -8,13 +8,60 @@ import pytz
 import yaml
 import json
 from re import compile, Pattern
+from html.parser import HTMLParser
+from pathlib import Path
 import logging
+import os
+
+from . import api, edr
+
+logger = logging.getLogger(__name__)
 
 # Constants
 NAMESPACE_CAP = "urn:oasis:names:tc:emergency:cap:1.2"
 NAMESPACE_ATOM = "http://www.w3.org/2005/Atom"
 # Seconds to wait for MeteoAlarm to connect or send data, per request
 DEFAULT_TIMEOUT = 10
+# Where warnings come from: the Atom feeds, or the EDR API
+SOURCE_FEEDS = "feeds"
+SOURCE_EDR = "edr"
+# Lists the Atom feed of every country
+FEEDS_INDEX_URL = "https://feeds.meteoalarm.org/"
+FEED_URL_PREFIX = "https://feeds.meteoalarm.org/feeds/"
+# Keeps the country names this package has always used where the feed list names them differently
+COUNTRY_ALIASES = {
+    "united_kingdom_of_great_britain_and_northern_ireland": "united_kingdom",
+}
+
+
+def _cache_file() -> Path:
+    """Where the feed list from the last successful request is saved."""
+    cache_dir = os.environ.get("METEOALARM_CACHE_DIR")
+    if not cache_dir:
+        cache_dir = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "meteoalarm"
+    return Path(cache_dir) / "MeteoAlarm_urls.yaml"
+
+
+class _FeedIndexParser(HTMLParser):
+    """Collects country names and feed URLs from the feeds.meteoalarm.org page.
+
+    Each country is a row with a data-country attribute that contains a link
+    to its Atom feed.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.urls: Dict[str, str] = {}
+        self._country: Optional[str] = None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if "data-feed-row" in attrs and attrs.get("data-country"):
+            self._country = attrs["data-country"].strip()
+        elif tag == "a" and self._country and self._country not in self.urls:
+            href = attrs.get("href") or ""
+            if href.startswith(FEED_URL_PREFIX):
+                self.urls[self._country] = href
 
 
 @dataclass
@@ -48,6 +95,8 @@ class Alert:
     area: Dict[str, str]
     country: str
     geometry: Optional[str] = None
+    # Alert, Update or Cancel
+    msg_type: Optional[str] = None
 
     def get_available_languages(self) -> List[str]:
         """Get list of available languages for this warning."""
@@ -136,11 +185,26 @@ class Alert:
 
 
 class MeteoAlarm:
-    def __init__(self, countries: List[str], *, timeout: float = DEFAULT_TIMEOUT):
+    def __init__(
+        self,
+        countries: List[str],
+        *,
+        timeout: float = DEFAULT_TIMEOUT,
+        source: str = SOURCE_FEEDS,
+        token: Optional[str] = None,
+        start: Optional[Union[datetime, str]] = None,
+        end: Optional[Union[datetime, str]] = None,
+    ):
         """Initialize and fetch weather warnings for specified countries.
 
         timeout is passed to every HTTP request, so a stalled server can't
         block forever.
+
+        source is "feeds" (the default) for the current warnings from the
+        public Atom feeds, or "edr" for the MeteoAlarm EDR API, which needs an
+        API token and also has past warnings. With source="edr", start and
+        end select the warnings sent in that period; without them, you get
+        the current warnings.
         """
         if countries is None:
             raise ValueError("Countries list cannot be None")
@@ -149,10 +213,25 @@ class MeteoAlarm:
         if not countries:
             raise ValueError("No countries provided")
 
-        """Initialize and fetch weather warnings for specified countries."""
+        if source not in (SOURCE_FEEDS, SOURCE_EDR):
+            raise ValueError(f"Unknown source: {source}. Use '{SOURCE_FEEDS}' or '{SOURCE_EDR}'")
+        if source == SOURCE_FEEDS and (start is not None or end is not None):
+            raise ValueError("start and end need source='edr'; the feeds only have current warnings")
+        if source == SOURCE_EDR and not token:
+            raise ValueError("source='edr' needs an API token")
+
         self.timeout = timeout
-        self.country_urls = self._load_urls()
+        self.source = source
         self.geocodes = self._load_geocodes()
+
+        if source == SOURCE_EDR:
+            # Check all countries before proceeding
+            codes = {country: edr.country_code(country) for country in countries}
+            self.country_urls = {}
+            self._warnings = self._get_edr_warnings(codes, token, edr.query_params(start, end))
+            return
+
+        self.country_urls = self._load_urls()
 
         # Check all countries before proceeding
         for country in countries:
@@ -178,13 +257,68 @@ class MeteoAlarm:
         return self._warnings
 
     def _load_urls(self) -> Dict[str, str]:
-        """Load country URLs from YAML file."""
+        """Load country URLs from feeds.meteoalarm.org.
+
+        Falls back to the list saved by the last successful request, then to
+        the list bundled with the package.
+        """
+        try:
+            urls = self._fetch_feed_urls()
+        except Exception as e:
+            logger.warning("Could not load the feed list from %s, using a saved copy: %s", FEEDS_INDEX_URL, e)
+        else:
+            self._save_cached_urls(urls)
+            return urls
+
+        cached = self._load_cached_urls()
+        if cached:
+            return cached
+
         try:
             path = resources.files('meteoalarm.assets').joinpath('MeteoAlarm_urls.yaml')
             with path.open('r' , encoding='utf-8') as file:
                 return yaml.safe_load(file)
         except Exception as e:
             raise FileNotFoundError(f"Error loading country URLs configuration: {str(e)}")
+
+    def _fetch_feed_urls(self) -> Dict[str, str]:
+        """Read the country feeds listed on feeds.meteoalarm.org."""
+        response = requests.get(FEEDS_INDEX_URL, timeout=self.timeout)
+        response.raise_for_status()
+
+        parser = _FeedIndexParser()
+        parser.feed(response.text)
+        if not parser.urls:
+            raise ValueError("no feeds found on the page")
+
+        urls = {}
+        for country, url in parser.urls.items():
+            key = "_".join(country.lower().split())
+            urls[COUNTRY_ALIASES.get(key, key)] = url
+        return urls
+
+    def _load_cached_urls(self) -> Optional[Dict[str, str]]:
+        try:
+            with _cache_file().open('r', encoding='utf-8') as file:
+                urls = yaml.safe_load(file)
+        except (OSError, RuntimeError, yaml.YAMLError):
+            return None
+        return urls if isinstance(urls, dict) and urls else None
+
+    def _save_cached_urls(self, urls: Dict[str, str]) -> None:
+        try:
+            path = _cache_file()
+        except RuntimeError:  # no home directory
+            return
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            # Write to a temporary file first so a crash can't leave a half-written cache
+            tmp = path.with_suffix('.tmp')
+            with tmp.open('w', encoding='utf-8') as file:
+                yaml.safe_dump(urls, file, sort_keys=True)
+            tmp.replace(path)
+        except OSError as e:
+            logger.warning("Could not save the feed list to %s: %s", path, e)
 
     def _load_geocodes(self) -> Dict[str, str]:
         """Load geocodes from JSON file."""
@@ -308,7 +442,8 @@ class MeteoAlarm:
                 awareness_type=self._get_parameter_value(first_info, "awareness_type"),
                 area=area,
                 country=country,
-                geometry=geometry
+                geometry=geometry,
+                msg_type=safe_get_text(root, f".//{{{NAMESPACE_CAP}}}msgType") or None
             )
         except Exception as e:
             print(f"Error parsing warning for {country}: {str(e)}")
@@ -358,6 +493,37 @@ class MeteoAlarm:
                 all_warnings.extend(country_warnings)
             except Exception as e:
                 print(f"Error fetching warnings for {country}: {str(e)}")
+        return all_warnings
+
+    def _get_edr_warnings(self, codes: Dict[str, str], token: str, queries: List[Dict[str, str]]) -> List[Alert]:
+        """Get warnings for the specified countries from the EDR API."""
+        # Without a period we want what the feeds show: the latest version of each warning
+        current = "active" in queries[0]
+        all_warnings = []
+        for country, code in codes.items():
+            try:
+                features = (
+                    feature
+                    for params in queries
+                    for feature in edr.warning_features(code, params, token, self.timeout)
+                )
+                urls = edr.cap_urls(features, skip_superseded=current)
+            except (api.AuthenticationError, api.QueryError, api.RateLimitError):
+                raise
+            except Exception as e:
+                print(f"Error fetching warnings for {country}: {str(e)}")
+                continue
+
+            for url in urls:
+                try:
+                    response = requests.get(url, timeout=self.timeout)
+                    response.raise_for_status()
+                    warning = self._parse_warning_xml(response.content, country)
+                except Exception as e:
+                    print(f"Error processing warning for {country}: {str(e)}")
+                    continue
+                if warning and not (current and warning.msg_type == "Cancel"):
+                    all_warnings.append(warning)
         return all_warnings
 
     def available_languages(self) -> Set[str]:

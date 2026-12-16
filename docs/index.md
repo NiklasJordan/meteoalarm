@@ -28,7 +28,7 @@ sd_hide_title: true
 ```{rubric} MeteoAlarm Python package
 ```
 
-A Python package for accessing and filtering weather warnings from MeteoAlarm's CAP (Common Alerting Protocol) feeds. This package provides easy access to weather warnings across European countries through MeteoAlarm's official feeds.
+A Python package for accessing and filtering weather warnings from MeteoAlarm's CAP (Common Alerting Protocol) feeds. This package provides easy access to weather warnings across European countries through MeteoAlarm's official feeds, and real-time notifications for new warnings through the MeteoAlarm MQTT API.
 
 :::
 
@@ -44,11 +44,15 @@ MeteoAlarm Python package interface are not guaranteed stable and may change unt
 ```
 
 - Access weather warnings for multiple European countries
+- Past warnings back to 2019 via the MeteoAlarm EDR API (optional)
+- Hazard types, awareness level colors, regions, geocodes and named storms via the MeteoAlarm Metadata API (optional)
 - Filter warnings based on various attributes (severity, type, description, etc.)
 - Support for multiple languages per warning
 - Automatic parsing of CAP format warnings
 - GeoJSON geometry support for warning areas
 - Timezone-aware datetime handling
+- Always up to date list of country feeds, with an offline fallback
+- Real-time notifications for new warnings via the MeteoAlarm MQTT API (optional)
 
 ---
 
@@ -80,6 +84,15 @@ Learn what MeteoAlarm warnings are, which information they contain and how to in
 
 +++
 [Learn more »](warnings)
+:::
+
+:::{grid-item-card} {octicon}`bell;1.5em;sd-mr-1` Real-time Notifications
+:link-type: ref
+
+Get notified as soon as a warning is issued, updated or cancelled.
+
++++
+[Learn more »](mqtt)
 :::
 
 ::::

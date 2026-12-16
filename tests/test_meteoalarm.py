@@ -126,12 +126,13 @@ def test_requests_use_timeout(mock_files, monkeypatch):
         raise requests.exceptions.Timeout("simulated")
 
     monkeypatch.setattr("requests.get", recording_get)
+    # One request for the feed list, one for the Estonian feed
     MeteoAlarm(["estonia"])
-    assert timeouts == [DEFAULT_TIMEOUT]
+    assert timeouts == [DEFAULT_TIMEOUT] * 2
 
     timeouts.clear()
     MeteoAlarm(["estonia"], timeout=3)
-    assert timeouts == [3]
+    assert timeouts == [3] * 2
 
     with pytest.raises(TypeError):
         MeteoAlarm(["estonia"], 3)

@@ -9,9 +9,12 @@ parts:
   - file: installation
   - file: quickstart
   - file: warnings
+  - file: mqtt
+  - file: metadata
 - caption: Examples
   chapters:
   - file: examples/warning_maps
+  - file: examples/mqtt_notifications
 - caption: About the package
   chapters:
   - file: changelog
