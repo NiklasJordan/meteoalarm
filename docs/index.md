@@ -37,15 +37,29 @@ A Python package for accessing and filtering weather warnings from MeteoAlarm's 
 ```{rubric} Sponsor
 ```
 
-```{image} _static/geofare-logo.*
+::::{grid}
+:gutter: 3
+
+:::{grid-item}
+:columns: 3 2 2 2
+
+```{image} _static/geofare-icon.*
 :alt: geofare
-:width: 240px
+:width: 96px
 :target: https://www.geofare.dk/
 ```
 
+:::
+
+:::{grid-item}
+:columns: 9 10 10 10
+:child-align: center
+
 [geofare ApS](https://www.geofare.dk/) sponsors the development and maintenance of this library. geofare is a natural hazard and climate risk consultancy. It helps municipalities, planners and asset owners make decisions about flood risk, physical climate risk and other natural hazards, from flood modelling and risk assessments to early warnings and risk communication.
 
----
+:::
+
+::::
 
 ```{rubric} Features
 ```
