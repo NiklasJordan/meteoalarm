@@ -74,11 +74,13 @@ wind_warnings = warnings.filter(description="wind")
 specific_warnings = warnings.filter(
     country="estonia",
     severity="Moderate",
-    awareness_type="Wind"
+    awareness_type="2"
 )
 
-# Chain filters
-critical_wind = warnings.filter(awareness_type="Wind").filter(severity="Severe")
+# filter() returns a list, so combine criteria in one call instead of chaining.
+# awareness_type is a number (1 = Wind); a plain "1" would also match 10 to 13
+from meteoalarm import Regex
+critical_wind = warnings.filter(awareness_type=Regex(r"^1\b"), severity="Severe")
 ```
 
 ### Multilingual Support

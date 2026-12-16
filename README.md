@@ -100,8 +100,10 @@ active_warnings = warnings.filter(onset=datetime.now())
 # Filter with ISO 8601 date strings
 active_warnings_iso = warnings.filter(onset="2024-12-31T23:59:59Z")
 
-# Chain filters
-critical_wind = warnings.filter(awareness_type="Wind").filter(severity="Severe")
+# filter() returns a list, so combine criteria in one call instead of chaining.
+# awareness_type is a number (1 = Wind); a plain "1" would also match 10 to 13
+from meteoalarm import Regex
+critical_wind = warnings.filter(awareness_type=Regex(r"^1\b"), severity="Severe")
 ```
 
 ### Multilingual Support

@@ -4,7 +4,7 @@ If the MeteoAlarm Python package played an important role in your work, please t
 
 **Suggested Citation**
 
-Jordan, N. (2025). MeteoAlarm Python package: Access and filter weather warnings from MeteoAlarm’s official CAP (Common Alerting Protocol) feeds (Version 0.2.0) [Computer software]. https://github.com/niklasjordan/meteoalarm
+Jordan, N. (2026). MeteoAlarm Python package: Access and filter weather warnings from MeteoAlarm’s official CAP (Common Alerting Protocol) feeds (Version 1.0.0) [Computer software]. https://github.com/niklasjordan/meteoalarm
 
 **Suggested Acknowledgment**
 
